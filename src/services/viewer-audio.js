@@ -42,15 +42,16 @@ export function createViewerAudio({ token, request = fetch, output = createClock
   }
   async function enable() {
     stop(); const ownRun = run;
+    report('unlocking', 'Preparando sonido del visor. Si el navegador lo pide, toca la pantalla.');
     // Debe ejecutarse desde un gesto de usuario antes del primer await.
     try {
       await output.unlock();
       if (ownRun !== run) return;
-      if (!token) throw new Error('Abre el enlace de visor con voz desde el control del PC.');
+      if (!token) throw new Error('El visor está conectando su autorización. Inténtalo de nuevo en unos segundos.');
       controller = new AbortController(); const signal = controller.signal;
       offset = await synchronizeClock(request, headers);
       const response = await request('/api/voice/events', { headers, signal, cache: 'no-store' });
-      if (!response.ok) throw new Error('No se pudo conectar la voz. Abre un enlace nuevo desde el PC.');
+      if (!response.ok) throw new Error('No se pudo conectar la voz. Recarga el visor para renovar la conexión.');
       heartbeat = setInterval(async () => {
         try { const response = await request('/api/voice/heartbeat', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ clientId }), signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) });
@@ -80,5 +81,5 @@ export function createViewerAudio({ token, request = fetch, output = createClock
       if (ownRun === run) { stop(); report('error', error.message || 'No se pudo activar el sonido del visor.'); }
     }
   }
-  return { enable, stop, close() { stop(); output.close(); } };
+  return { enable, unlock: () => output.unlock(), stop, close() { stop(); output.close(); } };
 }

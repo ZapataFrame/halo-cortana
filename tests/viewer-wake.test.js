@@ -301,3 +301,17 @@ test('dos activaciones con permiso pendiente descartan solo el micrófono antigu
   } finally { wake.stop(false); }
   assert.equal(newStopped, true);
 });
+
+test('micrófono solicita permiso antes de desbloquear audio y descarta un inicio cancelado durante resume', async () => {
+  const events = []; let resume, stopped = false;
+  const wake = createViewerWake({ token: 'fixture', supportCheck: () => ({ ready: true }),
+    getMedia: async () => { events.push('permission'); return { getTracks: () => [{ stop() { stopped = true; } }] }; },
+    createContext: () => ({ state: 'suspended', close: async () => {},
+      resume: () => { events.push('resume'); return new Promise(resolve => { resume = resolve; }); },
+    }),
+  });
+  const pending = wake.enable();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['permission', 'resume']);
+  wake.stop(false); resume(); assert.equal(await pending, false); assert.equal(stopped, true);
+});

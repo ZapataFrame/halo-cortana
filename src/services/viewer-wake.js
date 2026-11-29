@@ -235,17 +235,26 @@ export function createViewerWake({
   async function enable() {
     stop(false);
     const ownRun = run;
-    if (!token) { report('error', 'Abre el enlace de visor con voz desde el control del PC.'); return false; }
+    if (!token) { report('error', 'El visor está conectando su autorización. Inténtalo de nuevo en unos segundos.'); return false; }
     const support = supportCheck();
     if (!support.ready) { report('error', support.detail); return false; }
     controller = new AbortController();
     const signal = controller.signal;
     try {
-      audioCtx = createContext();
-      if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') await audioCtx.resume();
+      report('preparing', 'Solicitando permiso de micrófono al navegador…');
       const acquired = await getMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (ownRun !== run) { acquired.getTracks().forEach(t => t.stop()); return false; }
       stream = acquired;
+      audioCtx = createContext();
+      if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+        let timer;
+        try {
+          await Promise.race([audioCtx.resume(), new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('El navegador requiere un toque. Pulsa Activar «Hey Cortana».')), 2000);
+          })]);
+        } finally { clearTimeout(timer); }
+      }
+      if (ownRun !== run) return false;
       const src = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser(); analyser.fftSize = 1024;
       src.connect(analyser);

@@ -90,7 +90,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', visibility); window.addEventListener('pagehide', stop);
 });
 onUnmounted(() => { prepare?.abort(); controls?.destroy(); stop(); output.close(); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('pagehide', stop); });
-defineExpose({ stop, read: requestId => { if (voiceReady.value) player.play(requestId); }, readAutomatic: requestId => { if (automatic.value && voiceReady.value) player.play(requestId); } });
+defineExpose({ stop, read: requestId => player.play(requestId), readAutomatic: requestId => { if (automatic.value && voiceReady.value) player.play(requestId); } });
 </script>
 
 <template>

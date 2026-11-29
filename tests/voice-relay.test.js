@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import { createApp } from '../server/app.js';
 
 const WAV = Buffer.alloc(44 + 44100); // Contrato sintético: no inferencia real.
@@ -121,4 +122,43 @@ test('un visor sin latido expira y deja de bloquear la fecha de reproducción', 
   const scheduled = await f.post('/api/tts/schedule', { speechId: speech.speechId });
   assert.equal(scheduled.status, 200);
   assert.equal((await scheduled.json()).phase, 'scheduled');
+});
+
+test('visor directo obtiene token sin control; rechaza CSRF, Host ajeno y cuerpo inválido', async t => {
+  const f = await fixture(t);
+  const rawPost = (path, body, extra = {}) => new Promise((resolve, reject) => {
+    const request = httpRequest(f.base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...extra } }, res => {
+      let text = ''; res.on('data', chunk => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: { get: key => res.headers[key] }, json: async () => JSON.parse(text) }));
+    });
+    request.on('error', reject); request.end(JSON.stringify(body));
+  });
+  const join = (extra = {}, body = {}) => rawPost('/api/voice/join', body, { Origin: f.base, 'Sec-Fetch-Site': 'same-origin', ...extra });
+  const response = await join();
+  assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
+  const link = await response.json(); assert.equal(link.token, f.token);
+  assert.equal((await fetch(f.base + '/api/voice/time', { headers: { Authorization: `Bearer ${link.token}` } })).status, 200);
+  const concurrent = await Promise.all([join(), join()]);
+  for (const r of concurrent) assert.equal((await r.json()).token, f.token);
+  assert.equal((await join({ Origin: 'https://external.example' })).status, 403);
+  assert.equal((await join({ Origin: '' })).status, 403);
+  assert.equal((await join({ 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  assert.equal((await join({ Host: 'evil.example', Origin: 'http://evil.example' })).status, 403);
+  assert.equal((await join({}, { arbitrary: 'text' })).status, 400);
+  assert.equal((await join({}, null)).status, 400);
+  assert.equal((await join()).status, 200);
+  assert.equal((await rawPost('/api/chat', { message: 'hola', requestId: 'request-viewer' }, { Host: '192.168.1.40', Authorization: `Bearer ${f.token}` })).status, 403);
+});
+
+test('perder el último visor durante síntesis no anuncia respuesta hablada', async t => {
+  let started, release;
+  const began = new Promise(resolve => { started = resolve; });
+  const f = await fixture(t, { reply: async () => ({ text: 'Respuesta de prueba' }), tts: { synthesize: async () => { started(); return new Promise(resolve => { release = resolve; }); } } });
+  const next = await stream(f); await next();
+  const pending = f.post('/api/voice/ask', { text: 'Pregunta de prueba' }, f.headers);
+  await began; f.controller.abort();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  release(WAV);
+  const result = await (await pending).json();
+  assert.equal(result.spoken, false); assert.ok(result.reply); assert.ok(result.voiceError);
 });

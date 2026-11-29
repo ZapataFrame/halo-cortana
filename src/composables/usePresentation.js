@@ -2,17 +2,17 @@ import { shallowRef, onMounted, onUnmounted } from 'vue';
 import { createPresentationSync } from '../services/presentation-sync.js';
 import { requestJson } from '../services/api.js';
 
-export function usePresentation() {
+export function usePresentation({ viewer = false } = {}) {
   const presentation = shallowRef(null), connected = shallowRef(false), info = shallowRef(null);
   let pending, disposed = false;
   async function prepare() {
-    if (pending || disposed || info.value && (!info.value.localControl || info.value.voiceToken)) return;
+    if (pending || disposed || info.value && (info.value.voiceToken || !viewer && !info.value.localControl)) return;
     const controller = new AbortController(); pending = controller;
     try {
       const result = info.value || await requestJson('/api/info', { signal: controller.signal });
       if (disposed || controller.signal.aborted) return; info.value = result;
-      if (result.localControl) {
-        const link = await requestJson('/api/voice/link', { signal: controller.signal });
+      if (viewer || result.localControl) {
+        const link = await requestJson(viewer ? '/api/voice/join' : '/api/voice/link', { signal: controller.signal, ...(viewer ? { method: 'POST', body: {} } : {}) });
         if (!disposed && !controller.signal.aborted) info.value = { ...result, voiceToken: link.token };
       }
     }

@@ -47,11 +47,13 @@ Para Gemini, añade tu clave de [Google AI Studio](https://aistudio.google.com/a
 
 ## Usar Cortana
 
+Lo que preguntas desde el visor aparece automáticamente en el control como **Tú · visor**, junto con la respuesta de Cortana. El control muestra hasta 40 mensajes de la sesión; **Nueva conversación**, cambiar proveedor o reiniciar el servidor limpia ese registro. No se guardan grabaciones ni conversaciones en disco.
+
 Escribe y pulsa **Enviar mensaje**; Enter envía y Shift+Enter agrega una línea. **Cancelar respuesta** detiene la espera y **Nueva conversación** vacía el contexto. La respuesta permanece disponible si falla el audio.
 
 Despliega **Voz y micrófono** para preparar los motores, activar lectura automática, escuchar una respuesta o mantener pulsado para dictar. El resultado se añade al editor: debes revisarlo y enviarlo. Instalación y contratos: [voz PC](docs/VOZ_PC.md).
 
-Para que suene también en otra pantalla, abre **Abrir visor con voz** o los enlaces de **Conectar otra pantalla** y pulsa **Solo activar sonido** una vez. Para hablarle directamente al visor en otra laptop diciendo **«Hey Cortana»** (también reconoce **«Ey Cortana»**), genera una vez el certificado local en el PC (`npm run setup:https`), reinicia el servidor, abre el enlace **HTTPS** (`https://<IP>:3443/hologram#audio=...`) de **Conectar otra pantalla** y pulsa **Activar «Hey Cortana» (voz + mic)** (aceptando la advertencia local la primera vez). Desde standby, al decir «Hey Cortana» al principio de la frase suena un tono, el avatar brilla en postura de escucha, graba tu pregunta y responde con voz sincronizada pausando el micrófono mientras habla. Las lecturas iniciadas en el control suenan en PC y visores; las preguntas y comandos del visor responden en los visores enlazados. **Detener voz** cancela todas las salidas; si comparten altavoces, baja a cero el **Volumen del PC** para evitar eco.
+El visor muestra solo Cortana sobre negro: los controles de sonido/micrófono están en la esquina superior izquierda, dentro de calibración. Si el navegador bloquea el audio, toca la pantalla para desbloquearlo. El visor `/hologram` obtiene su autorización de voz automáticamente y solicita iniciar el micrófono al abrir; no hace falta generar un enlace desde el control. Permite el micrófono cuando lo pida el navegador. Si el navegador requiere un gesto para el audio, pulsa **Activar «Hey Cortana» (voz + mic)** para reintentar. Para hablarle directamente al visor en otra laptop diciendo **«Hey Cortana»** (también reconoce **«Ey Cortana»**), genera una vez el certificado local en el PC (`npm run setup:https`), reinicia el servidor, abre directamente el visor **HTTPS** (`https://<IP>:3443/hologram`) y permite el micrófono. Desde standby, al decir «Hey Cortana» al principio de la frase suena un tono, el avatar brilla en postura de escucha, graba tu pregunta y responde con voz sincronizada pausando el micrófono mientras habla. Las lecturas iniciadas en el control suenan en PC y visores; las preguntas y comandos del visor responden en los visores enlazados. **Detener voz** cancela todas las salidas; si comparten altavoces, baja a cero el **Volumen del PC** para evitar eco.
 
 Comandos locales, también disponibles al escribir y enviar en el chat:
 
@@ -61,6 +63,24 @@ Comandos locales, también disponibles al escribir y enviar en el chat:
 | «Hey Cortana, baila la Macarena» | El baile indicado: Gangnam Style, Hip Hop, Macarena o Twerk. También «baila el baile coreano» y «baila perreo». |
 | «Hey Cortana, canta» | Reproduce el WAV/MP3 preparado, sin sintetizar canto ni consultar al LLM. |
 | «Hey Cortana, deja de bailar» | Libera el gesto y vuelve a la fase de conversación. |
+
+Para un saludo con voz y movimiento juntos, di **«Hey Cortana, un saludo a Ana»**, **«salúdame a Pedro»**, **«mándale un saludo a María»** o **«envía un saludo para Juan y Sofía»**. Conserva el nombre indicado y dice «Hola, Ana. Soy Cortana. Te mando un gran saludo» mientras levanta la mano. La voz se prepara primero y el gesto empieza cuando inicia la reproducción. También funciona al escribir el saludo en el control, aunque la lectura automática esté desactivada. Cancelar la voz cancela su saludo pendiente/activo; no usa el LLM.
+
+También puedes pedir los movimientos de conversación:
+
+| Di después de «Hey Cortana» | Movimiento |
+|---|---|
+| «Saluda» | Saludo |
+| «Asiente» o «di que sí» | Asentir |
+| «Niega con la cabeza» o «di que no» | Negar |
+| «Haz el gesto de pensar» | Pensar |
+| «Pon las manos en la cadera» | Manos en cadera |
+| «Ponte en pose de escucha» | Escuchar |
+| «Haz el gesto de explicar» | Explicar |
+| «Cambia de postura» | Cambio de postura |
+| «Vuelve al modo automático» | Libera el gesto y sigue la conversación |
+
+Son gestos del avatar: la pose de escucha no abre otra grabación y el gesto de explicar no genera una explicación. Conservan la duración y el retorno automático del selector **Movimiento**. También se pueden escribir en el chat; «sí», «no» y preguntas como «explica la gravedad» siguen siendo conversación.
 
 Puedes decir el llamado y el comando juntos o esperar el tono antes de pedirlo. En **Voz y micrófono → Canción de Cortana**, carga tu WAV/MP3 (hasta 20 MiB y cinco minutos). Requiere `ffmpeg`, incluido entre los requisitos de instalación de voz. Se prepara una vez y permanece en `.cortana-media/song.wav`, privado e ignorado por Git. **Probar canción** reproduce en PC y visores con sonido activado. **Detener actuación**, en el control o en los ajustes del visor, interrumpe la canción y libera el baile. Durante una canción el micrófono permanece pausado para evitar eco: usa ese botón para detenerla. No se incluye una canción ni se cambia la voz Cortana/RVC.
 

@@ -4,8 +4,15 @@ export function createClockedAudio({ createContext = () => { if (!globalThis.Aud
   const audio = {
     onplaying: null, onended: null, onerror: null,
     async unlock() {
-      context ||= createContext(); gain ||= context.createGain(); gain.connect(context.destination); gain.gain.value = volume;
-      await context.resume();
+      context ||= createContext();
+      if (!gain) { gain = context.createGain(); gain.connect(context.destination); }
+      gain.gain.value = volume;
+      let deadline;
+      try {
+        await Promise.race([context.resume(), new Promise((_, reject) => {
+          deadline = setTimeout(() => reject(Object.assign(new Error('Toca el visor para permitir el sonido.'), { name: 'NotAllowedError' })), 2000);
+        })]);
+      } finally { clearTimeout(deadline); }
       if (context.state !== 'running') throw Object.assign(new Error('Activa el sonido en este navegador.'), { name: 'NotAllowedError' });
     },
     async prepare(blob, signal) {
@@ -18,10 +25,11 @@ export function createClockedAudio({ createContext = () => { if (!globalThis.Aud
     async playAt(startAt, offset = 0) {
       if (!buffer || context?.state !== 'running') throw new Error('Activa el sonido y vuelve a intentar.');
       const delay = startAt - (clock() + offset);
-      if (delay < -200) throw new Error('El audio llegó tarde. Espera la siguiente lectura.');
+      const elapsed = Math.max(0, -delay / 1000);
+      if (elapsed >= buffer.duration) throw new Error('El audio llegó tarde y ya terminó. Espera la siguiente lectura.');
       source = context.createBufferSource(); source.buffer = buffer; source.connect(gain);
       source.onended = () => audio.onended?.();
-      source.start(context.currentTime + Math.max(0, delay) / 1000);
+      source.start(context.currentTime + Math.max(0, delay) / 1000, elapsed);
       timer = setTimeout(() => {
         if (source && context.state === 'running') audio.onplaying?.();
         else { audio.pause(); audio.onerror?.(); }
@@ -41,7 +49,7 @@ export async function synchronizeClock(request, headers = {}, clock = Date.now) 
   for (let i = 0; i < 3; i++) {
     const before = clock();
     const response = await request('/api/voice/time', { headers, cache: 'no-store', signal: AbortSignal.timeout(2500) });
-    if (!response.ok) throw new Error('El enlace de voz ya no es válido. Abre uno nuevo desde el PC.');
+    if (!response.ok) throw new Error('La sesión de voz cambió. Recarga el visor para reconectar.');
     const data = await response.json(), after = clock();
     if (!Number.isFinite(data.serverNow)) throw new Error('No se pudo sincronizar el reloj de voz.');
     samples.push({ rtt: after - before, offset: data.serverNow - (before + after) / 2 });

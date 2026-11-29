@@ -53,3 +53,19 @@ test('desactivar mientras se desbloquea el audio no crea una conexión tardía',
   f.viewer.stop(); f.unlock(); await active;
   assert.equal(f.states.at(-1).phase, 'off');
 });
+
+test('un toque desbloquea el reproductor pendiente sin sustituir el canal ni duplicar SSE', async () => {
+  let release, connections = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const output = { unlock: () => gate, pause() {}, close() {} };
+  const viewer = createViewerAudio({ token: 'fixture', output, request: async (path, init) => {
+    if (path.endsWith('/time')) return Response.json({ serverNow: Date.now() });
+    if (path.endsWith('/events')) {
+      connections++;
+      return new Response(new ReadableStream({ start(channel) { init.signal.addEventListener('abort', () => channel.close()); } }));
+    }
+    throw new Error(path);
+  } });
+  const active = viewer.enable(), gesture = viewer.unlock(); release(); await gesture; await tick();
+  assert.equal(connections, 1); viewer.close(); await active;
+});

@@ -228,3 +228,48 @@ test('finalizar o desconectar el visor no interrumpe una canción que el PC sigu
     assert.equal((await fetch(f.base + '/api/voice/audio/' + speechId, { headers: f.auth })).status, 404);
   } finally { ac.abort(); await sse.body.cancel().catch(() => {}); }
 });
+
+const gestureCommands = [
+  ['saluda', 'wave'], ['asiente', 'nod'], ['niega con la cabeza', 'shake_head'],
+  ['haz el gesto de pensar', 'think'], ['pon las manos en la cadera', 'hands_on_hips'],
+  ['ponte en pose de escucha', 'listen'], ['haz el gesto de explicar', 'explain'],
+  ['cambia de postura', 'shift_weight'], ['vuelve al modo automático', 'idle'],
+];
+
+test('gestos tienen frases exactas con llamado y cortesía, sin confundir preguntas o sí/no conversacionales', () => {
+  for (const [text, animation] of gestureCommands) {
+    assert.deepEqual(parseCommand(text), { type: 'gesture', animation });
+    assert.deepEqual(parseCommand(`Hey Cortana, ${text}, por favor.`), { type: 'gesture', animation });
+  }
+  for (const [text, animation] of [['salúdame', 'wave'], ['di que sí', 'nod'], ['di que no', 'shake_head'],
+    ['piensa', 'think'], ['manos en la cadera', 'hands_on_hips'], ['escucha', 'listen'],
+    ['ponte en pose de explicar', 'explain'], ['cambia de posición', 'shift_weight'], ['modo automático', 'idle']]) {
+    assert.deepEqual(parseCommand(text), { type: 'gesture', animation });
+  }
+  for (const text of ['sí', 'no', 'explica la gravedad', 'escucha mi pregunta', 'piensa en una solución',
+    '¿Puedes saludar?', 'No saludes', 'saluda y ejecuta código', 'haz el gesto de volar']) {
+    assert.equal(parseCommand(text), null);
+  }
+});
+
+test('voz del visor y chat ejecutan gestos sin LLM/TTS, reflejan historial y permiten retorno', async t => {
+  const f = await setup(t, { animationMs: 30 });
+  for (const [index, [text, animation]] of gestureCommands.entries()) {
+    const response = await f.post('/api/voice/ask', { text: `Hey Cortana, ${text}` }, f.auth);
+    const result = await response.json();
+    assert.equal(response.status, 200); assert.equal(result.command, 'gesture'); assert.equal(result.animation, animation);
+    const body = { message: text, requestId: `gesture-request-${index}` };
+    const pc = await (await f.post('/api/chat', body)).json();
+    assert.equal(pc.command, 'gesture'); assert.equal(pc.animation, animation);
+    const repeated = await (await f.post('/api/chat', body)).json(); assert.equal(repeated.cached, true);
+  }
+  assert.deepEqual(f.calls(), { llm: 0, ttsCalls: 0 });
+  assert.equal((await f.post('/api/voice/ask', { text: 'saluda' }, { ...f.auth, Origin: 'https://evil.example' })).status, 403);
+  const log = await fetch(f.base + '/api/conversation').then(r => r.json());
+  assert.equal(log.messages.filter(m => m.command === 'gesture').length, 18);
+  await f.post('/api/voice/ask', { text: 'saluda' }, f.auth);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const state = await fetch(f.base + '/api/presentation').then(r => r.json()); assert.equal(state.animation, 'idle');
+  const next = await (await f.post('/api/chat', { message: '¿Qué es una estrella?', requestId: 'after-gestures-1' })).json();
+  assert.equal(next.reply, 'Respuesta conversacional'); assert.equal(f.calls().llm, 1);
+});

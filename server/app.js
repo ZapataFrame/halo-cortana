@@ -9,7 +9,7 @@ import { createTts, speechText } from './tts.js';
 import { createVoiceRelay } from './voice-relay.js';
 import { createWhisper, AUDIO_LIMIT, validateAudioType, validateAudio } from './stt.js';
 import { matchWakeWord } from './wake-word.js';
-import { parseCommand } from './commands.js';
+import { parseCommand, greetingReply } from './commands.js';
 import { createSongStore, SONG_LIMIT } from './song.js';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -58,10 +58,25 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
   const sessionId = randomUUID();
   let revision = 0, chatGeneration = 0, phase = 'idle', animation = 'idle', active = null, history = [];
   const completed = new Map();
-  let animationTimer;
+  let transcript = [];
+  function recordUser(requestId, text, source) {
+    if (transcript.some(message => message.id === `${requestId}-user`)) return;
+    transcript = [...transcript, { id: `${requestId}-user`, role: 'user', text, source }].slice(-40);
+    revision++;
+  }
+  function recordAnswer(requestId, result) {
+    const source = transcript.find(message => message.id === `${requestId}-user`)?.source || 'pc';
+    transcript = [...transcript.filter(message => message.id !== requestId), {
+      id: requestId, role: 'assistant', text: result.reply, source,
+      model: result.model, elapsedMs: result.elapsedMs, truncated: result.truncated, command: result.command,
+    }].slice(-40);
+    revision++;
+  }
+  let animationTimer, animationOwner;
   const relay = createVoiceRelay({ ...relayOptions, onPlayback(id, playing) {
     if (speech?.id !== id) return;
     const audible = Boolean(playing || speech.pcPlaying);
+    if (audible) startSpeechGesture(speech);
     if (!audible && speech.playing && speech.owner !== 'pc') { stopSpeech(); return; }
     if (speech.playing !== audible) { speech.playing = audible; revision++; }
   } });
@@ -69,6 +84,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
   function stopSpeech() {
     relay.stop();
     if (!speech) return;
+    if (animationOwner === speech.id) setAnimation('idle');
     speech.controller.abort(); clearTimeout(speech.timer); speech = undefined; revision++;
   }
   function renewSpeech(ms = speechLeaseMs) {
@@ -103,16 +119,22 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
     if (req.headers.origin && req.headers.origin !== `http://${host}` && req.headers.origin !== `https://${host}`) { json(res, 403, { error: 'Origen no permitido.' }); return false; }
     return true;
   };
-  function setAnimation(value) {
-    clearTimeout(animationTimer); animation = value; revision++;
+  function setAnimation(value, owner = null) {
+    clearTimeout(animationTimer); animation = value; animationOwner = owner; revision++;
     if (value !== 'idle') {
-      animationTimer = setTimeout(() => { animation = 'idle'; revision++; }, animationMs ?? ANIMATIONS[value].manualSeconds * 1000);
+      animationTimer = setTimeout(() => { animation = 'idle'; animationOwner = null; revision++; }, animationMs ?? ANIMATIONS[value].manualSeconds * 1000);
       animationTimer.unref();
+    }
+  }
+  function startSpeechGesture(token) {
+    if (token.waveOnPlayback && !token.waveStarted) {
+      token.waveStarted = true; setAnimation('wave', token.id);
     }
   }
   function remember(requestId, message, result) {
     history.push({ role: 'user', content: message }, { role: 'assistant', content: result.reply });
     history = history.slice(-12);
+    recordAnswer(requestId, result);
     completed.set(requestId, { message, result });
     if (completed.size > 20) completed.delete(completed.keys().next().value);
   }
@@ -136,8 +158,13 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
         speechId = token.id; answer = 'Reproduciendo la canción preparada en el PC.';
       } catch (error) { if (speech === token) stopSpeech(); throw error; }
       finally { res.off('close', disconnected); }
+    } else if (command.type === 'greet') {
+      answer = greetingReply(command);
     } else if (command.type === 'dance') {
       setAnimation(command.animation); answer = `Bailando ${ANIMATIONS[command.animation].label}.`;
+    } else if (command.type === 'gesture') {
+      setAnimation(command.animation);
+      answer = command.animation === 'idle' ? 'Modo automático. Sigo la conversación.' : `Movimiento: ${ANIMATIONS[command.animation].label}.`;
     } else if (command.type === 'stop') {
       stopSpeech(); setAnimation('idle'); answer = 'Actuación detenida.';
     } else if (command.type === 'wake') {
@@ -212,6 +239,28 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
     try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
     catch { json(res, 400, { error: 'Ruta inválida.' }); return; }
     try {
+      if (req.method === 'POST' && pathname === '/api/voice/join') {
+        // El visor abierto en el servidor se enlaza sin pasar por el control PC.
+        const origin = `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`;
+        const hosts = new Set(['localhost', '127.0.0.1', '[::1]',
+          ...Object.values(networkInterfaces()).flat().filter(Boolean).map(item =>
+            item.family === 'IPv6' ? `[${item.address}]` : item.address)]);
+        let hostname;
+        try { hostname = new URL(origin).hostname; } catch { /* Rechazar Host inválido. */ }
+        if (!hosts.has(hostname) || req.headers.origin !== origin ||
+          req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
+          json(res, 403, { error: 'Abre el visor desde la dirección del PC en tu red.' }); return;
+        }
+        const body = await readJson(req);
+        if (!body || Array.isArray(body) || Object.keys(body).length) {
+          json(res, 400, { error: 'Envía un objeto vacío.' }); return;
+        }
+        json(res, 200, { token: relay.token }); return;
+      }
+      if (req.method === 'GET' && pathname === '/api/conversation') {
+        if (!localWrite(req, res)) return;
+        json(res, 200, { sessionId, revision, messages: transcript }); return;
+      }
       if (req.method === 'GET' && pathname === '/api/voice/link') {
         if (!localWrite(req, res)) return;
         json(res, 200, { token: relay.token }); return;
@@ -305,14 +354,15 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
         }
         if (active || speech || capture) { json(res, 409, { error: 'Cortana está ocupada. Espera a que termine.' }); return; }
         const requestId = randomUUID();
+        recordUser(requestId, question, 'viewer');
         const command = parseCommand(question);
-        if (command) {
+        if (command && command.type !== 'greet') {
           try { json(res, 200, await runCommand(command, question, requestId, req, res)); }
           catch (error) { if (!res.destroyed) json(res, 422, { error: error.message }); }
           return;
         }
         const controller = new AbortController();
-        const requestConfig = config;
+        const requestConfig = command?.type === 'greet' ? { provider: 'local-command', model: 'Saludo local' } : config;
         const chatToken = { requestId, controller };
         active = chatToken; chatGeneration++; setPhase('processing');
         let timedOut = false;
@@ -322,12 +372,14 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
         const started = performance.now();
         let generated, result;
         try {
-          generated = await reply(requestConfig, history.slice(), question, controller.signal);
+          generated = command?.type === 'greet' ? { text: greetingReply(command), truncated: false }
+            : await reply(requestConfig, history.slice(), question, controller.signal);
           if (controller.signal.aborted || active !== chatToken) throw new Error('CANCELLED');
           history.push({ role: 'user', content: question }, { role: 'assistant', content: generated.text });
           history = history.slice(-12);
           setPhase('responded');
-          result = { transcript: question, reply: generated.text, truncated: generated.truncated, provider: requestConfig.provider, model: requestConfig.model, elapsedMs: Math.round(performance.now() - started), ...state() };
+          result = { ...(command?.type === 'greet' ? { command: 'greet' } : {}), transcript: question, reply: generated.text, truncated: generated.truncated, provider: requestConfig.provider, model: requestConfig.model, elapsedMs: Math.round(performance.now() - started), ...state() };
+          recordAnswer(requestId, result);
           completed.set(requestId, { message: question, result });
           if (completed.size > 20) completed.delete(completed.keys().next().value);
         } catch (error) {
@@ -339,10 +391,16 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
           clearTimeout(chatTimer); res.off('close', disconnectedChat);
           if (active === chatToken) active = null;
         }
+        // Sin receptor conectado no anunciar una respuesta como reproducida.
+        if (!relay.listenerCount) {
+          if (!res.destroyed) json(res, 200, { ...result, spoken: false,
+            voiceError: 'El sonido del visor no está conectado. Toca la pantalla y vuelve a preguntar.' });
+          return;
+        }
         // Sintetizar y programar la misma voz en los visores conectados.
         const spoken = speechText(generated.text);
         if (!spoken) { if (!res.destroyed) json(res, 200, { ...result, spoken: false }); return; }
-        const speechToken = { id: randomUUID(), controller: new AbortController(), playing: false, prepared: false };
+        const speechToken = { id: randomUUID(), requestId, controller: new AbortController(), playing: false, prepared: false, waveOnPlayback: command?.type === 'greet' };
         speech = speechToken;
         let ttsTimedOut = false;
         const ttsTimer = setTimeout(() => { ttsTimedOut = true; speechToken.controller.abort(); }, ttsTimeoutMs);
@@ -351,9 +409,11 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
         try {
           const audio = await tts.synthesize(spoken, speechToken.controller.signal);
           if (speechToken.controller.signal.aborted || speech !== speechToken) throw new Error('TTS_CANCELLED');
+          if (!relay.listenerCount) throw new Error('VIEWER_AUDIO_DISCONNECTED');
           speechToken.prepared = true; relay.prepare(speechToken.id, audio);
           const scheduled = await relay.schedule(speechToken.id);
           if (speechToken.controller.signal.aborted || speech !== speechToken) throw new Error('TTS_CANCELLED');
+          if (!relay.listenerCount) throw new Error('VIEWER_AUDIO_DISCONNECTED');
           const remainingMs = Math.max(1000, Math.ceil(Math.max(0, scheduled.startAt - scheduled.serverNow) + scheduled.durationMs + 500));
           renewSpeech(remainingMs);
           if (!res.destroyed) json(res, 200, { ...result, spoken: true, speechId: speechToken.id, ...state() });
@@ -536,7 +596,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
             if (active || speech?.id !== body.speechId || !speech?.prepared) {
               json(res, 409, { error: 'La voz ya no está disponible. Pulsa Escuchar de nuevo.' }); return;
             }
-            speech.pcPlaying = true;
+            speech.pcPlaying = true; startSpeechGesture(speech);
             if (!speech.playing) { speech.playing = true; revision++; }
             renewSpeech(); json(res, 200, state()); return;
           }
@@ -545,7 +605,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
             ? 'Hola, soy Cortana. Esta es una prueba de voz en español.' : body.requestId === 'song'
               ? 'Canción local.' : completed.get(body.requestId)?.result.reply;
           if (!text || !speechText(text)) { json(res, 404, { error: 'Esta respuesta ya no está en la conversación. Envía un mensaje nuevo.' }); return; }
-          const token = { id: body.speechId, controller: new AbortController(), playing: false, prepared: false, owner: 'pc' };
+          const token = { id: body.speechId, controller: new AbortController(), playing: false, prepared: false, owner: 'pc', waveOnPlayback: completed.get(body.requestId)?.result.command === 'greet' };
           speech = token;
           const started = performance.now(); let timedOut = false;
           const timer = setTimeout(() => { timedOut = true; token.controller.abort(); }, ttsTimeoutMs);
@@ -608,7 +668,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
           if (active) { json(res, 409, { error: 'Hay una respuesta en curso. Espera o cancélala.' }); return; }
           config = { ...selected, model: body.model };
           stopSpeech(); stopCapture();
-          history = []; completed.clear(); setPhase('idle');
+          history = []; completed.clear(); transcript = []; setPhase('idle');
           json(res, 200, { provider: config.provider, model: config.model, ...state() }); return;
         }
         if (pathname === '/api/animation') {
@@ -623,7 +683,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
         }
         if (pathname === '/api/reset') {
           if (active) { json(res, 409, { error: 'Cancela la respuesta antes de reiniciar.' }); return; }
-          stopSpeech(); stopCapture(); history = []; completed.clear(); setPhase('idle'); json(res, 200, state()); return;
+          stopSpeech(); stopCapture(); history = []; completed.clear(); transcript = []; setPhase('idle'); json(res, 200, state()); return;
         }
         if (pathname !== '/api/chat') { json(res, 404, { error: 'Ruta no disponible.' }); return; }
         const { message, requestId } = validateChat(body);
@@ -634,6 +694,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
         }
         if (active) { json(res, 409, { error: 'Hay una respuesta en curso. Espera o cancélala.' }); return; }
         stopSpeech(); stopCapture();
+        recordUser(requestId, message, 'pc');
         const command = parseCommand(message);
         if (command) {
           try { json(res, 200, await runCommand(command, message, requestId, req, res)); }
@@ -656,6 +717,7 @@ export function createApp({ config, configs = { [config.provider]: config }, mod
           history = history.slice(-12);
           setPhase('responded');
           const result = { reply: generated.text, truncated: generated.truncated, provider: requestConfig.provider, model: requestConfig.model, elapsedMs: Math.round(performance.now() - start), ...state() };
+          recordAnswer(requestId, result);
           completed.set(requestId, { message, result });
           if (completed.size > 20) completed.delete(completed.keys().next().value);
           if (!res.destroyed) json(res, 200, result);

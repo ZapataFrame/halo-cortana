@@ -1,6 +1,6 @@
 # Cortana — Plan y roadmap
 
-Actualizado: 2026-11-25. Objetivo: un prototipo conversacional mantenible con Cortana, Vue y presentación 3D. El propietario retiró el simulador, avatares alternativos, placeholders y documentación histórica redundante. Esta es la única planificación vigente.
+Actualizado: 2026-11-29. Objetivo: un prototipo conversacional mantenible con Cortana, Vue y presentación 3D. El propietario retiró el simulador, avatares alternativos, placeholders y documentación histórica redundante. Esta es la única planificación vigente.
 
 ## Trabajo actual
 
@@ -23,11 +23,25 @@ Actualizado: 2026-11-25. Objetivo: un prototipo conversacional mantenible con Co
 
 | C-15 | DONE | Codex, 2026-11-25 | C-13, C-14 | Remoto contrastado con la base 431b6c3. Activación «Hey/Ey Cortana» desde standby, cuatro bailes por comandos locales, alias «baile coreano»/«perreo» y canto con WAV/MP3 privado seleccionado en PC. Audio sincronizado, exclusión, cancelación, recuperación y reproducción PC conservada al cerrar un visor. 143 pruebas y build correctos; revisión renderizada escritorio/390×844 y panel del visor sin superposición. Piper/Whisper reales con frases sintéticas: llamado y alias reconocidos, STT caliente ~1.3 s. Persisten errores posibles con nombres ingleses; canción definitiva sin seleccionar. Evidencia en docs/ARQUITECTURA.md y docs/VOZ_PC.md. Ensayo humano/físico aplazado. |
 
+| C-16 | DONE | Codex, 2026-11-29 | C-14, C-15 | Visor directo obtiene token por POST de mismo origen/Host local e intenta iniciar micrófono por defecto, sin regresar al control. Permiso/gesto del navegador, HTTPS LAN, cancelación y recuperación conservados. 145 pruebas/build correctos; render escritorio/390×844 y solicitud automática de permiso comprobados. Permisos/STT simulados en pruebas; no acredita captura humana ni ensayo físico. |
+
+| C-17 | DONE | Codex, 2026-11-29 | C-16 | Visor limpio: sonido/micrófono sin recuadro flotante; controles solo dentro de calibración, sin desmontar reproductor, y desbloqueo de audio al tocar el fondo. 145 pruebas/build correctos y render escritorio/390×844 revisado; evidencia docs/evidence/C-17-visor-limpio.png. |
+
+| C-18 | DONE | Codex, 2026-11-29 | C-15 | Control muestra preguntas transcritas del visor («Tú · visor») y respuestas, incluidos comandos y fallo de TTS, mediante historial privado de 40 mensajes en memoria. IDs estables, limpieza/cancelación y descarte de resultados antiguos; sin reproducción adicional. 149 pruebas/build y render escritorio/390×844 correctos con turno simulado. Contrato/evidencia en docs/ARQUITECTURA.md. |
+
+| C-19 | DONE | Codex, 2026-11-29 | C-16, C-18 | Voz del visor: reutiliza contexto al permitir micrófono/tocar pantalla, limita autoplay bloqueado, reproduce retrasos desde su posición vigente y no anuncia voz sin receptor. 154 pruebas/build correctos; respuesta de visor con WAV sintético reproducida y fin confirmado digitalmente; render escritorio/vertical revisado. No acredita audición física remota. Evidencia en docs/ARQUITECTURA.md. |
+
+| C-20 | DONE | Codex, 2026-11-29 | C-15 | Comandos locales de voz/texto para ocho gestos y vuelta al modo automático, con gramática cerrada y prioridad/expiración actuales, sin LLM/TTS. 156 pruebas/build correctos; comando del visor, pose y retorno renderizados en escritorio/390×844 con fixture. Frases y límites en README/docs/ARQUITECTURA.md. |
+
+| C-21 | DONE | Codex, 2026-11-29 | C-19, C-20 | Saludos personalizados hablados con wave al confirmar reproducción, sin LLM; cancelación, exclusión e historial conservados. 160 pruebas/build y revisión escritorio/390×844 correctos. Piper base real en instancia aislada: spoken:true y wave/speaking observados juntos; no cambia RVC de producción ni acredita aceptación humana. Evidencia docs/ARQUITECTURA.md. |
+
+| C-22 | DONE | Codex, 2026-11-29 | C-06 | Instrucción compartida por todos los proveedores: «Quién es Mr Garras» → «Es un tal Coronado», con alias Mister/señor Garras y sin inventar biografía. 160 pruebas/build correctos; no se consultó un LLM real para esta modificación. |
+
 ## Orden de ejecución
 
 1. C-01 cerrado; consultar su evaluación antes de ampliar el alcance.
 2. C-06 y C-08 conservan su implementación y evidencia previa; esta integración no acredita generación Gemini real ni calidad auditiva.
-3. C-15 cerrado en software; no hay otra tarea principal activa. La canción definitiva se selecciona desde el control. Los límites de reconocimiento y la aceptación aplazada están documentados.
+3. C-15 y C-16 cerrados en software; no hay tarea principal activa. La canción definitiva se selecciona desde el control. Los límites de reconocimiento y la aceptación aplazada están documentados.
 4. C-12 conserva su pendiente técnico: repetir mediciones con carga reducida y un proveedor con acceso, antes de cerrar la batería de C-02. C-03 conserva los nueve clips; la revisión técnica no equivale a aceptación artística. C-04/C-05 siguen aplazados y no bloquean software.
 
 Se conservan LLM intercambiables, TTS/STT locales, cancelación, reserva exclusiva de audio y calibración v1. Se añade modo manos libres opcional **«Ey Cortana»** en el visor (activado explícitamente en navegador/HTTPS LAN), manteniendo el dictado manual revisable en el control PC. No hay herramientas de juego, autonomía de dispositivos, sincronización labial ni exportación instalada en el alcance actual.

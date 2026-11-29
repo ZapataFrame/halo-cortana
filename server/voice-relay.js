@@ -52,7 +52,7 @@ export function createVoiceRelay({ now = Date.now, delayMs = 800, readyTimeoutMs
     async handle(req, res, pathname) {
       if (!pathname.startsWith('/api/voice/')) return false;
       if (!authorize(req)) {
-        json(res, 403, { error: 'Abre el enlace de visor con voz desde el control del PC.' }); return true;
+        json(res, 403, { error: 'La sesión de voz cambió. Recarga el visor para reconectar.' }); return true;
       }
       if (req.method === 'GET' && pathname === '/api/voice/time') { json(res, 200, { serverNow: now() }); return true; }
       if (req.method === 'GET' && pathname === '/api/voice/events') {

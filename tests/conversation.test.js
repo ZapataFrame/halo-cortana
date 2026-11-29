@@ -56,3 +56,20 @@ test('reiniciar bloquea envíos concurrentes y salir invalida su resultado', asy
   f.close(); assert.equal(signal.aborted, true); finish({}); await reset;
   assert.equal(f.chat.status.value, ''); assert.equal(f.chat.resetting.value, false);
 });
+
+test('registro sincronizado no duplica, rechaza revisiones antiguas y respeta envío en curso', async () => {
+  let finish;
+  const f = fixture({ request: () => new Promise(resolve => { finish = resolve; }) });
+  const remote = { sessionId: 'server-1', revision: 3, messages: [{ id: 'viewer-user', role: 'user', text: 'Desde visor', source: 'viewer' }] };
+  f.chat.syncTranscript(remote); f.chat.syncTranscript(remote);
+  assert.equal(f.chat.messages.value.length, 1);
+  f.chat.syncTranscript({ ...remote, revision: 2, messages: [] });
+  assert.equal(f.chat.messages.value.length, 1);
+  const pending = f.chat.send('Desde control'); await flush();
+  f.chat.syncTranscript({ ...remote, revision: 4, messages: [] });
+  assert.equal(f.chat.messages.value.length, 2);
+  finish({ reply: 'Lista' }); await pending;
+  f.chat.syncTranscript({ ...remote, revision: 5, messages: [] }); assert.equal(f.chat.messages.value.length, 0);
+  f.chat.syncTranscript({ sessionId: 'server-2', revision: 0, messages: [] });
+  f.close();
+});

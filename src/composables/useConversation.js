@@ -3,7 +3,13 @@ import { requestJson } from '../services/api.js';
 
 export function useConversation({ beforeAction = async () => {}, request = requestJson } = {}) {
   const messages = shallowRef([]), busy = shallowRef(false), resetting = shallowRef(false), status = shallowRef('');
-  let active, retry, resetJob;
+  let active, retry, resetJob, snapshotSession, snapshotRevision = -1;
+  function syncTranscript(data) {
+    if (active || resetting.value || !data || !Array.isArray(data.messages) || typeof data.sessionId !== 'string' || !Number.isInteger(data.revision)) return;
+    if (snapshotSession === data.sessionId && data.revision < snapshotRevision) return;
+    snapshotSession = data.sessionId; snapshotRevision = data.revision;
+    messages.value = data.messages;
+  }
   async function send(message) {
     message = message.trim();
     if (active || resetting.value || !message || message.length > 2000) return;
@@ -41,5 +47,5 @@ export function useConversation({ beforeAction = async () => {}, request = reque
   }
   function invalidate() { active?.controller.abort(); resetJob?.abort(); active = resetJob = undefined; busy.value = resetting.value = false; retry = undefined; }
   onScopeDispose(invalidate);
-  return { messages, busy, resetting, status, send, cancel, clear, reset, invalidate };
+  return { syncTranscript, messages, busy, resetting, status, send, cancel, clear, reset, invalidate };
 }
